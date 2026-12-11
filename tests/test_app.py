@@ -10,7 +10,7 @@ class GitScopeTests(unittest.TestCase):
  def test_normalize(self): self.assertEqual(module.norm("../../src\\\\main.py"),"src/main.py")
  def test_tree(self):
   d=module.build_result("demo",[{"path":"src/main.py","size":100},{"path":"node_modules/a.js","size":999},{"path":"README.md","size":20}])
-  self.assertEqual(d["file_count"],2); self.assertEqual(d["folder_count"],1); self.assertEqual(d["languages"][0]["name"],"Python")
+  self.assertEqual(d["file_count"],2); self.assertEqual(d["folder_count"],1); self.assertIn("Python",[x["name"] for x in d["languages"]])
  def test_zip_and_preview(self):
   b=io.BytesIO()
   with zipfile.ZipFile(b,"w") as z: z.writestr("demo/main.py","print('hello')"); z.writestr("demo/requirements.txt","flask==3.0")

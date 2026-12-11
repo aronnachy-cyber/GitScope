@@ -131,7 +131,8 @@ def analyze_zip():
     except (OSError,RuntimeError,EOFError): return jsonify(error="Could not safely read this ZIP archive."),400
 @app.post("/api/file")
 def file_preview():
-    d=request.get_json(silent=True) or {}; p=norm(d.get("path",""))
+    d=request.get_json(silent=True) or {}; raw_path=str(d.get("path","")); p=norm(raw_path)
+    if ".." in raw_path.replace("\\","/").split("/"): return jsonify(error="Invalid file path."),400
     if not p or ignored(p): return jsonify(error="Invalid file path."),400
     if d.get("source")=="local":
         s=SESSIONS.get(d.get("token",""))
