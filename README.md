@@ -21,6 +21,9 @@ python app.py
 \`\`\`
 Open http://127.0.0.1:5000.
 
+## GitHub Pages frontend
+The static frontend is published from `docs/` using `.github/workflows/pages.yml`. Set the repository Pages source to **GitHub Actions** if GitHub asks for it. The frontend calls the Flask API at `https://gitscope.onrender.com` by default. Deploy the backend on Render using the Blueprint below before expecting analysis, ZIP uploads and previews to work. If your Render URL differs, set `window.GITSCOPE_API_BASE` before `app.js` in `docs/index.html`.
+
 ## Render
 Connect this repository to Render and create a Blueprint from render.yaml. Gunicorn serves the app and /health is the health check.
 

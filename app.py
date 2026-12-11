@@ -6,8 +6,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from flask import Flask, jsonify, render_template, request
+from flask_cors import CORS
 
 app=Flask(__name__)
+CORS(app, resources={r"/api/*":{"origins":["https://aronnachy-cyber.github.io"]}})
 app.config["MAX_CONTENT_LENGTH"]=30*1024*1024
 MAX_FILES=3000
 MAX_PREVIEW=700_000
