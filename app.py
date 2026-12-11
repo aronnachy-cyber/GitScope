@@ -1,158 +1,149 @@
 from __future__ import annotations
-
-import io
-import json
-import os
-import re
-import zipfile
+import base64, io, json, os, re, secrets, time, zipfile
 from collections import Counter
 from pathlib import PurePosixPath
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
-
 from flask import Flask, jsonify, render_template, request
 
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
-MAX_FILES = 2500
-MAX_FILE_BYTES = 700_000
-SKIP_DIRS = {".git", ".github", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", ".next", ".idea"}
-LANGUAGES = {
-    ".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript",
-    ".tsx": "TypeScript", ".html": "HTML", ".css": "CSS", ".scss": "SCSS",
-    ".java": "Java", ".kt": "Kotlin", ".go": "Go", ".rs": "Rust", ".c": "C",
-    ".h": "C/C++", ".cpp": "C++", ".cs": "C#", ".php": "PHP", ".rb": "Ruby",
-    ".swift": "Swift", ".dart": "Dart", ".json": "JSON", ".md": "Markdown",
-    ".yml": "YAML", ".yaml": "YAML", ".toml": "TOML", ".xml": "XML",
-    ".sh": "Shell", ".sql": "SQL", ".vue": "Vue", ".svelte": "Svelte",
-}
-
-def normalize_path(path: str) -> str:
-    path = path.replace("\\", "/").lstrip("/")
-    parts = [p for p in PurePosixPath(path).parts if p not in ("", ".", "..")]
-    return "/".join(parts)
-
-def ignored(path: str) -> bool:
-    return any(part in SKIP_DIRS for part in PurePosixPath(path).parts)
-
-def build_result(repo_name: str, entries: list[dict]) -> dict:
-    files = []
-    total_bytes = 0
-    for item in entries[:MAX_FILES]:
-        path = normalize_path(item.get("path", ""))
-        if not path or ignored(path) or item.get("type") == "tree":
-            continue
-        size = max(0, int(item.get("size", 0) or 0))
-        total_bytes += size
-        ext = PurePosixPath(path).suffix.lower()
-        files.append({"path": path, "name": PurePosixPath(path).name, "size": size,
-                      "language": LANGUAGES.get(ext, "Other"), "sha": item.get("sha", "")})
-    files.sort(key=lambda x: x["path"].lower())
-    counts = Counter(f["language"] for f in files if f["language"] != "Other")
-    languages = [{"name": k, "files": v} for k, v in counts.most_common(10)]
-    return {"repo": repo_name, "files": files, "file_count": len(files),
-            "folder_count": len({"/".join(f["path"].split("/")[:-1][ :i])
-                                 for f in files for i in range(1, len(f["path"].split("/")))}),
-            "total_bytes": total_bytes, "languages": languages,
-            "largest": sorted(files, key=lambda x: x["size"], reverse=True)[:8]}
-
-def github_repo(url: str) -> tuple[str, str]:
-    match = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/]+)/([^/#?]+)", url.strip(), re.I)
-    if not match:
-        raise ValueError("Enter a valid GitHub repository URL, e.g. https://github.com/owner/repo")
-    owner, repo = match.group(1), match.group(2).removesuffix(".git")
-    if owner in (".", "..") or repo in (".", ".."):
-        raise ValueError("Invalid repository URL.")
-    return owner, repo
-
-def github_json(url: str):
-    req = Request(url, headers={"User-Agent": "GitScope/1.0", "Accept": "application/vnd.github+json"})
-    with urlopen(req, timeout=20) as response:
-        return json.loads(response.read().decode("utf-8"))
-
+app=Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"]=30*1024*1024
+MAX_FILES=3000
+MAX_PREVIEW=700_000
+MAX_EXPANDED=120*1024*1024
+SKIP={".git",".venv","venv","node_modules","__pycache__","dist","build",".next",".idea",".gradle","vendor"}
+EXT={".py":"Python",".js":"JavaScript",".jsx":"JavaScript",".mjs":"JavaScript",".ts":"TypeScript",".tsx":"TypeScript",".html":"HTML",".css":"CSS",".scss":"SCSS",".java":"Java",".kt":"Kotlin",".go":"Go",".rs":"Rust",".c":"C",".h":"C/C++",".cpp":"C++",".hpp":"C++",".cs":"C#",".php":"PHP",".rb":"Ruby",".swift":"Swift",".dart":"Dart",".json":"JSON",".md":"Markdown",".yml":"YAML",".yaml":"YAML",".toml":"TOML",".xml":"XML",".sh":"Shell",".sql":"SQL",".vue":"Vue",".svelte":"Svelte",".r":"R",".lua":"Lua",".tf":"Terraform"}
+SESSIONS={}
+def norm(p):
+    return "/".join(x for x in PurePosixPath(str(p).replace("\\","/").lstrip("/")).parts if x not in ("",".",".."))
+def ignored(p): return any(x in SKIP for x in PurePosixPath(p).parts)
+def language(p):
+    n=PurePosixPath(p).name
+    return "Docker" if n=="Dockerfile" else "Make" if n in ("Makefile","GNUmakefile") else EXT.get(PurePosixPath(p).suffix.lower(),"Other")
+def build_result(name,entries):
+    files=[];seen=set()
+    for x in entries[:MAX_FILES]:
+        p=norm(x.get("path",""))
+        if not p or p in seen or ignored(p) or x.get("type")=="tree": continue
+        seen.add(p)
+        try: size=max(0,int(x.get("size",0) or 0))
+        except (ValueError,TypeError): size=0
+        files.append({"path":p,"name":PurePosixPath(p).name,"size":size,"language":language(p),"sha":x.get("sha","")})
+    files.sort(key=lambda x:x["path"].lower())
+    langs=Counter(x["language"] for x in files if x["language"]!="Other")
+    folders={"/".join(f["path"].split("/")[:i]) for f in files for i in range(1,len(f["path"].split("/")))}
+    return {"repo":name,"files":files,"file_count":len(files),"folder_count":len(folders),"total_bytes":sum(f["size"] for f in files),"languages":[{"name":k,"files":v} for k,v in langs.most_common(12)],"largest":sorted(files,key=lambda x:x["size"],reverse=True)[:10]}
+def parse_url(url):
+    m=re.match(r"^(?:https?://)?(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/.*)?$",str(url).strip(),re.I)
+    if not m: raise ValueError("Enter a valid GitHub repository URL.")
+    return m.group(1),m.group(2).removesuffix(".git")
+def gh(url):
+    req=Request(url,headers={"User-Agent":"GitScope/2.0","Accept":"application/vnd.github+json"})
+    with urlopen(req,timeout=18) as r: return json.loads(r.read().decode())
+def api(o,r,path=""): return gh("https://api.github.com/repos/"+quote(o)+"/"+quote(r)+"/"+path)
+def gh_file(o,r,b,p):
+    x=gh("https://api.github.com/repos/"+quote(o)+"/"+quote(r)+"/contents/"+quote(p,safe="/")+"?ref="+quote(b))
+    if x.get("type")!="file" or x.get("size",0)>MAX_PREVIEW: raise ValueError("File is too large or cannot be previewed.")
+    return base64.b64decode(x.get("content",""))
+def dependencies(files,reader):
+    manifests={"package.json":"npm","requirements.txt":"pip","pyproject.toml":"Python project","Pipfile":"pipenv","Cargo.toml":"Cargo","go.mod":"Go modules","Gemfile":"Bundler","composer.json":"Composer","pom.xml":"Maven","build.gradle":"Gradle","build.gradle.kts":"Gradle","pubspec.yaml":"Pub"}
+    out=[]
+    for f in files:
+        name=PurePosixPath(f["path"]).name
+        if name not in manifests: continue
+        try:
+            raw=reader(f["path"])
+            if raw is None: continue
+            text=raw.decode("utf-8","replace") if isinstance(raw,bytes) else raw
+            deps=[]
+            if name=="package.json":
+                d=json.loads(text)
+                for section in ("dependencies","devDependencies","peerDependencies","optionalDependencies"):
+                    for k,v in (d.get(section) or {}).items(): deps.append({"name":k,"version":str(v),"type":section})
+            elif name=="requirements.txt":
+                for line in text.splitlines():
+                    m=re.match(r"\\s*([A-Za-z0-9_.-]+)\\s*(.*)",line)
+                    if m and not line.lstrip().startswith(("#","-")): deps.append({"name":m.group(1),"version":m.group(2)[:50],"type":"dependency"})
+            else:
+                for line in text.splitlines():
+                    m=re.match(r'\\s*["\\']?([A-Za-z0-9_./@:-]+)["\\']?\\s*(?:=|:|\\s)\\s*["\\']?([^"\\'\\s,]+)?',line.strip())
+                    if m and not line.strip().startswith(("#","//","[","}","<")): deps.append({"name":m.group(1),"version":(m.group(2) or "")[:50],"type":"dependency"})
+            out.append({"file":f["path"],"manager":manifests[name],"count":len(deps),"dependencies":deps[:150]})
+        except (ValueError,TypeError,KeyError): out.append({"file":f["path"],"manager":manifests[name],"count":0,"dependencies":[],"warning":"Could not parse manifest."})
+    return out
 @app.get("/")
-def index():
-    return render_template("index.html")
-
+def index(): return render_template("index.html")
 @app.get("/health")
-def health():
-    return {"status": "ok", "service": "GitScope"}
-
+def health(): return jsonify(status="ok",service="GitScope",version="2.0.0")
 @app.post("/api/analyze/github")
 def analyze_github():
+    d=request.get_json(silent=True) or {}
     try:
-        owner, repo = github_repo(request.json.get("url", ""))
-        meta = github_json(f"https://api.github.com/repos/{owner}/{repo}")
-        branch = meta.get("default_branch", "main")
-        tree = github_json(f"https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1")
-        if tree.get("truncated"):
-            return jsonify(error="This repository is too large for a complete tree scan. Try a smaller repository."), 413
-        entries = tree.get("tree", [])
-        result = build_result(f"{owner}/{repo}", entries)
-        result["description"] = meta.get("description") or "No description provided."
-        result["branch"] = branch
-        result["github_url"] = meta.get("html_url")
-        result["stars"] = meta.get("stargazers_count", 0)
-        result["source"] = "github"
+        o,r=parse_url(d.get("url","")); meta=api(o,r); branch=meta.get("default_branch") or "main"
+        tree=api(o,r,"git/trees/"+quote(branch,safe="")+"?recursive=1")
+        if tree.get("truncated"): return jsonify(error="GitHub truncated this repository tree. Try a smaller repository."),413
+        result=build_result(o+"/"+r,tree.get("tree",[]))
+        result.update(description=meta.get("description") or "No description provided.",branch=branch,github_url=meta.get("html_url"),stars=meta.get("stargazers_count",0),source="github")
+        result["dependencies"]=dependencies(result["files"],lambda p:gh_file(o,r,branch,p))
+        try:
+            cs=api(o,r,"commits?per_page=8")
+            result["commits"]=[{"sha":c.get("sha","")[:7],"message":(c.get("commit",{}).get("message") or "").splitlines()[0][:120],"author":(c.get("commit",{}).get("author") or {}).get("name","Unknown"),"date":(c.get("commit",{}).get("author") or {}).get("date",""),"url":c.get("html_url","")} for c in cs]
+        except Exception: result["commits"]=[]
+        try: result["branches"]=[b.get("name","") for b in api(o,r,"branches?per_page=30")]
+        except Exception: result["branches"]=[]
+        try: result["contributors"]=[{"login":c.get("login","Unknown"),"contributions":c.get("contributions",0),"avatar":c.get("avatar_url",""),"url":c.get("html_url","")} for c in api(o,r,"contributors?per_page=8")]
+        except Exception: result["contributors"]=[]
         return jsonify(result)
     except HTTPError as e:
-        if e.code == 404:
-            return jsonify(error="Repository not found, or it is private. GitScope currently supports public repositories."), 404
-        if e.code == 403:
-            return jsonify(error="GitHub API rate limit reached. Please try again later."), 429
-        return jsonify(error=f"GitHub returned an error ({e.code})."), 502
-    except (ValueError, AttributeError, TypeError) as e:
-        return jsonify(error=str(e)), 400
-    except (URLError, TimeoutError):
-        return jsonify(error="Could not reach GitHub. Check your connection and try again."), 502
-
+        if e.code==404: return jsonify(error="Repository not found or private. GitScope supports public repositories."),404
+        if e.code==403: return jsonify(error="GitHub API rate limit reached. Try again later."),429
+        return jsonify(error="GitHub returned HTTP "+str(e.code)+"."),502
+    except (ValueError,AttributeError,TypeError) as e: return jsonify(error=str(e)),400
+    except (URLError,TimeoutError): return jsonify(error="Could not reach GitHub. Check your connection."),502
 @app.post("/api/analyze/zip")
 def analyze_zip():
-    upload = request.files.get("archive")
-    if not upload or not upload.filename.lower().endswith(".zip"):
-        return jsonify(error="Choose a .zip archive of your local repository."), 400
+    up=request.files.get("archive")
+    if not up or not up.filename.lower().endswith(".zip"): return jsonify(error="Choose a .zip archive."),400
     try:
-        raw = upload.read()
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            entries = []
-            for info in archive.infolist():
-                path = normalize_path(info.filename)
-                if not path or info.is_dir() or ignored(path):
-                    continue
-                if len(entries) >= MAX_FILES:
-                    break
-                entries.append({"path": path, "size": info.file_size, "type": "blob"})
-        result = build_result(upload.filename.rsplit(".", 1)[0], entries)
-        result["description"] = "Uploaded local repository archive"
-        result["branch"] = "Local ZIP"
-        result["source"] = "local"
+        raw=up.read(); entries=[]; contents={}; total=0
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            for info in z.infolist():
+                p=norm(info.filename)
+                if not p or info.is_dir() or ignored(p): continue
+                if info.flag_bits&1: return jsonify(error="Encrypted ZIP files are not supported."),400
+                total+=info.file_size
+                if total>MAX_EXPANDED: return jsonify(error="Archive expands beyond the 120 MB safety limit."),413
+                if len(entries)>=MAX_FILES: break
+                entries.append({"path":p,"size":info.file_size,"type":"blob"})
+                if info.file_size<=MAX_PREVIEW: contents[p]=z.read(info)
+        result=build_result(up.filename.rsplit(".",1)[0],entries); token=secrets.token_urlsafe(24); now=time.time()
+        for k,v in list(SESSIONS.items()):
+            if now-v["created"]>1800: SESSIONS.pop(k,None)
+        while len(SESSIONS)>=24: SESSIONS.pop(min(SESSIONS,key=lambda k:SESSIONS[k]["created"]),None)
+        SESSIONS[token]={"created":now,"files":contents}
+        result.update(description="Uploaded local repository archive",branch="Local ZIP",source="local",preview_token=token,commits=[],branches=[],contributors=[])
+        result["dependencies"]=dependencies(result["files"],lambda p:contents.get(p))
         return jsonify(result)
-    except zipfile.BadZipFile:
-        return jsonify(error="That file is not a valid ZIP archive."), 400
-
+    except zipfile.BadZipFile: return jsonify(error="That file is not a valid ZIP archive."),400
+    except (OSError,RuntimeError,EOFError): return jsonify(error="Could not safely read this ZIP archive."),400
 @app.post("/api/file")
 def file_preview():
-    data = request.get_json(silent=True) or {}
-    source, path = data.get("source"), normalize_path(data.get("path", ""))
-    if not path or ignored(path):
-        return jsonify(error="Invalid file path."), 400
-    if source == "github":
+    d=request.get_json(silent=True) or {}; p=norm(d.get("path",""))
+    if not p or ignored(p): return jsonify(error="Invalid file path."),400
+    if d.get("source")=="local":
+        s=SESSIONS.get(d.get("token",""))
+        if not s or time.time()-s["created"]>1800: return jsonify(error="Local preview expired. Upload the ZIP again."),410
+        raw=s["files"].get(p)
+        if raw is None: return jsonify(error="File unavailable or larger than the preview limit."),404
+        return jsonify(path=p,content=raw.decode("utf-8","replace"))
+    if d.get("source")=="github":
         try:
-            owner, repo = github_repo(data.get("url", ""))
-            branch = data.get("branch", "main")
-            meta = github_json(f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={branch}")
-            if meta.get("type") != "file" or meta.get("size", 0) > MAX_FILE_BYTES:
-                return jsonify(error="This file is too large or cannot be previewed."), 413
-            import base64
-            content = base64.b64decode(meta["content"]).decode("utf-8", errors="replace")
-            return jsonify(path=path, content=content[:MAX_FILE_BYTES])
-        except Exception:
-            return jsonify(error="Could not load this file from GitHub."), 404
-    return jsonify(error="Local ZIP file preview is not available yet. File tree and statistics are ready."), 400
-
+            o,r=parse_url(d.get("url","")); raw=gh_file(o,r,d.get("branch","main"),p)
+            return jsonify(path=p,content=raw.decode("utf-8","replace"))
+        except HTTPError as e: return jsonify(error="Could not load this GitHub file."),404 if e.code==404 else 502
+        except (ValueError,URLError,TimeoutError) as e: return jsonify(error=str(e) or "Could not load file."),400
+    return jsonify(error="Unknown repository source."),400
 @app.errorhandler(413)
-def too_large(_):
-    return jsonify(error="Upload is too large. Maximum ZIP size is 30 MB."), 413
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
+def too_large(_): return jsonify(error="Upload too large. Maximum ZIP size is 30 MB."),413
+if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)),debug=False)

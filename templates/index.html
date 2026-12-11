@@ -1,66 +1,11 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1020">
-  <title>GitScope — Repository Explorer</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="/"><span class="brand-mark">G</span><span>Git<span class="accent">Scope</span></span></a>
-    <span class="top-label">REPOSITORY INTELLIGENCE</span>
-    <a class="github-link" href="https://github.com/aronnachy-cyber/GitScope" target="_blank" rel="noreferrer">GitHub ↗</a>
-  </header>
-
-  <main class="shell">
-    <section class="hero">
-      <div class="eyebrow"><span class="pulse"></span> YOUR CODEBASE, IN FOCUS</div>
-      <h1>Explore every layer<br><span>of your repository.</span></h1>
-      <p class="hero-copy">A clean, fast workspace to understand project structure, languages, and the files that matter.</p>
-      <div class="input-card">
-        <div class="tabs"><button class="tab active" data-tab="github">GitHub URL</button><button class="tab" data-tab="local">Local ZIP</button></div>
-        <form id="github-form" class="input-row">
-          <span class="input-icon">⌘</span><input id="repo-url" type="url" placeholder="https://github.com/owner/repository" autocomplete="url" required>
-          <button class="primary-btn" type="submit">Analyze repository <span>→</span></button>
-        </form>
-        <form id="local-form" class="input-row hidden">
-          <span class="input-icon">↑</span><input id="zip-file" type="file" accept=".zip,application/zip" required>
-          <button class="primary-btn" type="submit">Scan ZIP <span>→</span></button>
-        </form>
-        <div class="input-foot"><span>↳ Public GitHub repositories</span><span>↳ ZIP up to 30 MB</span><span>↳ No API key needed</span></div>
-      </div>
-      <div id="status" class="status" role="status" aria-live="polite"></div>
-    </section>
-
-    <section id="workspace" class="workspace hidden">
-      <div class="repo-heading">
-        <div><div class="eyebrow">ANALYSIS RESULT</div><h2 id="repo-name">Repository</h2><p id="repo-description"></p></div>
-        <a id="repo-link" class="outline-btn hidden" target="_blank" rel="noreferrer">View on GitHub ↗</a>
-      </div>
-      <div class="stats-grid">
-        <article class="stat"><span>FILES</span><strong id="file-count">0</strong><small>Indexed files</small></article>
-        <article class="stat"><span>FOLDERS</span><strong id="folder-count">0</strong><small>Detected folders</small></article>
-        <article class="stat"><span>REPOSITORY SIZE</span><strong id="repo-size">0 B</strong><small>Based on file metadata</small></article>
-        <article class="stat"><span>BRANCH</span><strong id="branch-name">—</strong><small id="repo-stars">—</small></article>
-      </div>
-      <div class="content-grid">
-        <section class="panel tree-panel">
-          <div class="panel-head"><div><span class="panel-kicker">STRUCTURE</span><h3>File explorer</h3></div><input id="tree-search" class="search" placeholder="Filter files…"></div>
-          <div id="file-tree" class="file-tree"></div>
-        </section>
-        <section class="side-stack">
-          <section class="panel"><div class="panel-head"><div><span class="panel-kicker">BREAKDOWN</span><h3>Languages</h3></div></div><div id="languages" class="languages"></div></section>
-          <section class="panel"><div class="panel-head"><div><span class="panel-kicker">HEAVIEST FILES</span><h3>Largest files</h3></div></div><div id="largest" class="largest"></div></section>
-        </section>
-      </div>
-      <section class="panel preview-panel"><div class="panel-head"><div><span class="panel-kicker">SOURCE VIEW</span><h3 id="preview-title">Select a file to preview</h3></div></div><pre id="preview-content" class="preview-content">Choose a file from the explorer.</pre></section>
-    </section>
-    <footer><span>GitScope <span class="accent">/</span> Open-source repository explorer</span><span>Built for developers, by developers.</span></footer>
-  </main>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080c14"><meta name="description" content="Explore repository structure, dependencies, code and Git activity with GitScope."><title>GitScope — Repository Intelligence</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head>
+<body><header class="topbar"><a class="brand" href="/"><span class="brand-mark">G</span><span>Git<span class="accent">Scope</span></span></a><span class="top-label">REPOSITORY INTELLIGENCE</span><div class="top-actions"><span class="version">v2.0</span><a href="https://github.com/aronnachy-cyber/GitScope" target="_blank" rel="noreferrer">GitHub ↗</a></div></header>
+<main class="shell"><section class="hero"><div class="eyebrow"><i></i> UNDERSTAND YOUR CODEBASE</div><h1>Your repository.<br><span>Under the microscope.</span></h1><p class="hero-copy">Explore files, dependencies, languages and development activity in one focused workspace.</p>
+<div class="input-card"><div class="tabs"><button class="tab active" data-tab="github">GitHub repository</button><button class="tab" data-tab="local">Local ZIP</button></div><form id="github-form" class="input-row"><span class="input-icon">⌘</span><input id="repo-url" type="url" placeholder="https://github.com/owner/repository" required><button class="primary-btn">Analyze <b>→</b></button></form><form id="local-form" class="input-row hidden"><span class="input-icon">↑</span><input id="zip-file" type="file" accept=".zip,application/zip" required><button class="primary-btn">Scan ZIP <b>→</b></button></form><div class="input-foot"><span>PUBLIC REPOSITORIES</span><span>ZIP UP TO 30 MB</span><span>NO API KEY REQUIRED</span></div></div><div id="status" class="status" role="status" aria-live="polite"></div></section>
+<section id="workspace" class="workspace hidden"><div class="repo-heading"><div><div class="eyebrow">ANALYSIS REPORT</div><h2 id="repo-name">Repository</h2><p id="repo-description"></p></div><a id="repo-link" class="outline-btn hidden" target="_blank" rel="noreferrer">Open GitHub ↗</a></div>
+<div class="stats-grid"><article class="stat"><span>FILES INDEXED</span><strong id="file-count">0</strong><small>Repository files</small></article><article class="stat"><span>FOLDERS</span><strong id="folder-count">0</strong><small>Unique directories</small></article><article class="stat"><span>CODEBASE SIZE</span><strong id="repo-size">0 B</strong><small>Uncompressed file size</small></article><article class="stat"><span>DEFAULT BRANCH</span><strong id="branch-name">—</strong><small id="repo-stars">—</small></article></div>
+<nav class="view-tabs"><button class="view-tab active" data-view="overview">Overview</button><button class="view-tab" data-view="dependencies">Dependencies <span id="dep-count">0</span></button><button class="view-tab" data-view="activity">Git activity</button></nav>
+<div id="view-overview" class="view-section"><div class="content-grid"><section class="panel tree-panel"><div class="panel-head"><div><span class="panel-kicker">BROWSE SOURCE</span><h3>File explorer</h3></div><input id="tree-search" class="search" placeholder="Filter files…"></div><div id="file-tree" class="file-tree"></div></section><div class="side-stack"><section class="panel"><div class="panel-head"><div><span class="panel-kicker">CODE DISTRIBUTION</span><h3>Languages</h3></div></div><div id="languages" class="languages"></div></section><section class="panel"><div class="panel-head"><div><span class="panel-kicker">LARGEST BYTES</span><h3>Largest files</h3></div></div><div id="largest" class="largest"></div></section></div></div><section class="panel preview-panel"><div class="panel-head"><div><span class="panel-kicker">SOURCE INSPECTOR</span><h3 id="preview-title">Select a file to preview</h3></div><span class="preview-label">READ ONLY</span></div><pre id="preview-content" class="preview-content">Choose a file from the explorer.</pre></section></div>
+<div id="view-dependencies" class="view-section hidden"><section class="panel"><div class="panel-head"><div><span class="panel-kicker">PACKAGE MANIFESTS</span><h3>Dependency inventory</h3></div></div><div id="dependencies" class="dependency-list"></div></section></div>
+<div id="view-activity" class="view-section hidden"><div class="activity-grid"><section class="panel"><div class="panel-head"><div><span class="panel-kicker">LATEST CHANGES</span><h3>Recent commits</h3></div></div><div id="commits" class="activity-list"></div></section><section class="panel"><div class="panel-head"><div><span class="panel-kicker">CONTRIBUTION</span><h3>Contributors</h3></div></div><div id="contributors" class="activity-list"></div></section><section class="panel"><div class="panel-head"><div><span class="panel-kicker">AVAILABLE REFS</span><h3>Branches</h3></div></div><div id="branches" class="branch-list"></div></section></div></div></section><footer><span>GitScope <b>/</b> Open-source repository intelligence</span><span>Built for developers, by developers.</span></footer></main><script src="{{ url_for('static',filename='app.js') }}"></script></body></html>
