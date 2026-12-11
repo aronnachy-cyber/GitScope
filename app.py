@@ -103,6 +103,53 @@ def analyze_github():
         return jsonify(error="GitHub returned HTTP "+str(e.code)+"."),502
     except (ValueError,AttributeError,TypeError) as e: return jsonify(error=str(e)),400
     except (URLError,TimeoutError): return jsonify(error="Could not reach GitHub. Check your connection."),502
+
+@app.post("/api/analyze/github/stream")
+def analyze_github_stream():
+    from flask import Response, stream_with_context
+    d=request.get_json(silent=True) or {}
+    def event(kind,payload):
+        return "event: "+kind+"\ndata: "+json.dumps(payload,separators=(",",":"))+"\n\n"
+    @stream_with_context
+    def generate():
+        try:
+            yield event("stage",{"message":"Connecting to GitHub…"})
+            o,r=parse_url(d.get("url","")); meta=api(o,r); branch=meta.get("default_branch") or "main"
+            yield event("meta",{"repo":o+"/"+r,"description":meta.get("description") or "No description provided.","branch":branch,"github_url":meta.get("html_url"),"stars":meta.get("stargazers_count",0)})
+            yield event("stage",{"message":"Fetching the repository's real Git tree…"})
+            tree=api(o,r,"git/trees/"+quote(branch,safe="")+"?recursive=1")
+            if tree.get("truncated"):
+                yield event("failure",{"error":"GitHub truncated this repository tree. Try a smaller repository."}); return
+            raw=[x for x in tree.get("tree",[]) if x.get("type")!="tree" and norm(x.get("path","")) and not ignored(norm(x.get("path","")))]
+            raw=raw[:MAX_FILES]; files=[]
+            total=len(raw)
+            for start in range(0,total,20):
+                batch=raw[start:start+20]
+                partial=build_result(o+"/"+r,files+batch)["files"]
+                files.extend(batch)
+                yield event("progress",{"processed":len(files),"total":total,"files":partial})
+            result=build_result(o+"/"+r,raw)
+            result.update(description=meta.get("description") or "No description provided.",branch=branch,github_url=meta.get("html_url"),stars=meta.get("stargazers_count",0),source="github")
+            yield event("stage",{"message":"Inspecting dependency manifests…","processed":total,"total":total})
+            result["dependencies"]=dependencies(result["files"],lambda p:gh_file(o,r,branch,p))
+            yield event("stage",{"message":"Loading Git activity…","processed":total,"total":total})
+            try:
+                cs=api(o,r,"commits?per_page=8")
+                result["commits"]=[{"sha":c.get("sha","")[:7],"message":(c.get("commit",{}).get("message") or "").splitlines()[0][:120],"author":(c.get("commit",{}).get("author") or {}).get("name","Unknown"),"date":(c.get("commit",{}).get("author") or {}).get("date",""),"url":c.get("html_url","")} for c in cs]
+            except Exception: result["commits"]=[]
+            try: result["branches"]=[b.get("name","") for b in api(o,r,"branches?per_page=30")]
+            except Exception: result["branches"]=[]
+            try: result["contributors"]=[{"login":c.get("login","Unknown"),"contributions":c.get("contributions",0),"avatar":c.get("avatar_url",""),"url":c.get("html_url","")} for c in api(o,r,"contributors?per_page=8")]
+            except Exception: result["contributors"]=[]
+            yield event("complete",result)
+        except HTTPError as e:
+            msg="Repository not found or private." if e.code==404 else "GitHub API rate limit reached." if e.code==403 else "GitHub returned HTTP "+str(e.code)+"."
+            yield event("failure",{"error":msg})
+        except (ValueError,AttributeError,TypeError) as e: yield event("failure",{"error":str(e)})
+        except (URLError,TimeoutError): yield event("failure",{"error":"Could not reach GitHub. Check your connection."})
+        except Exception: yield event("failure",{"error":"Unexpected scan error. Please try again."})
+    return Response(generate(),mimetype="text/event-stream",headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
+
 @app.post("/api/analyze/zip")
 def analyze_zip():
     up=request.files.get("archive")
