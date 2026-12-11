@@ -35,7 +35,7 @@ def build_result(name,entries):
     folders={"/".join(f["path"].split("/")[:i]) for f in files for i in range(1,len(f["path"].split("/")))}
     return {"repo":name,"files":files,"file_count":len(files),"folder_count":len(folders),"total_bytes":sum(f["size"] for f in files),"languages":[{"name":k,"files":v} for k,v in langs.most_common(12)],"largest":sorted(files,key=lambda x:x["size"],reverse=True)[:10]}
 def parse_url(url):
-    m=re.match(r"^(?:https?://)?(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/.*)?$",str(url).strip(),re.I)
+    m=re.match(r"^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/.*)?$",str(url).strip(),re.I)
     if not m: raise ValueError("Enter a valid GitHub repository URL.")
     return m.group(1),m.group(2).removesuffix(".git")
 def gh(url):
@@ -63,11 +63,11 @@ def dependencies(files,reader):
                     for k,v in (d.get(section) or {}).items(): deps.append({"name":k,"version":str(v),"type":section})
             elif name=="requirements.txt":
                 for line in text.splitlines():
-                    m=re.match(r"\\s*([A-Za-z0-9_.-]+)\\s*(.*)",line)
+                    m=re.match(r"\s*([A-Za-z0-9_.-]+)\s*(.*)",line)
                     if m and not line.lstrip().startswith(("#","-")): deps.append({"name":m.group(1),"version":m.group(2)[:50],"type":"dependency"})
             else:
                 for line in text.splitlines():
-                    m=re.match(r'\\s*["\\']?([A-Za-z0-9_./@:-]+)["\\']?\\s*(?:=|:|\\s)\\s*["\\']?([^"\\'\\s,]+)?',line.strip())
+                    m=re.match(r"""^\s*["']?([A-Za-z0-9_./@:-]+)["']?\s*(?:=|:|\s)\s*["']?([^"'\s,]+)?""",line.strip())
                     if m and not line.strip().startswith(("#","//","[","}","<")): deps.append({"name":m.group(1),"version":(m.group(2) or "")[:50],"type":"dependency"})
             out.append({"file":f["path"],"manager":manifests[name],"count":len(deps),"dependencies":deps[:150]})
         except (ValueError,TypeError,KeyError): out.append({"file":f["path"],"manager":manifests[name],"count":0,"dependencies":[],"warning":"Could not parse manifest."})
