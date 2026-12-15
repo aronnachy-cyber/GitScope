@@ -41,7 +41,11 @@ def parse_url(url):
     if not m: raise ValueError("Enter a valid GitHub repository URL.")
     return m.group(1),m.group(2).removesuffix(".git")
 def gh(url):
-    req=Request(url,headers={"User-Agent":"GitScope/2.0","Accept":"application/vnd.github+json"})
+    headers={"User-Agent":"GitScope/2.0","Accept":"application/vnd.github+json"}
+    token=os.environ.get("GITHUB_TOKEN","").strip()
+    if token:
+        headers["Authorization"]="Bearer "+token
+    req=Request(url,headers=headers)
     with urlopen(req,timeout=18) as r: return json.loads(r.read().decode())
 def api(o,r,path=""): return gh("https://api.github.com/repos/"+quote(o)+"/"+quote(r)+"/"+path)
 def gh_file(o,r,b,p):
