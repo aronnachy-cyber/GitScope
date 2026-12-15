@@ -46,7 +46,15 @@ def gh(url):
     if token:
         headers["Authorization"]="Bearer "+token
     req=Request(url,headers=headers)
-    with urlopen(req,timeout=18) as r: return json.loads(r.read().decode())
+    try:
+        with urlopen(req,timeout=18) as r: return json.loads(r.read().decode())
+    except HTTPError as e:
+        # A fine-grained token may not include this public repository.
+        # Retry anonymously so public repositories remain scannable.
+        if token and e.code == 404:
+            fallback=Request(url,headers={"User-Agent":"GitScope/2.0","Accept":"application/vnd.github+json"})
+            with urlopen(fallback,timeout=18) as r: return json.loads(r.read().decode())
+        raise
 def api(o,r,path=""): return gh("https://api.github.com/repos/"+quote(o)+"/"+quote(r)+"/"+path)
 def gh_file(o,r,b,p):
     x=gh("https://api.github.com/repos/"+quote(o)+"/"+quote(r)+"/contents/"+quote(p,safe="/")+"?ref="+quote(b))
